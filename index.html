@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jogo Arcade com Phaser 3</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #111827;
+            font-family: Arial, sans-serif;
+        }
+
+        canvas {
+            border: 2px solid #374151;
+            border-radius: 8px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+        }
+    </style>
+</head>
+
+<body>
+
+    <script>
+        const config = {
+            type: Phaser.AUTO,
+            width: 800,
+            height: 600,
+            backgroundColor: '#1e293b',
+            physics: {
+                default: 'arcade',
+                arcade: {
+                    gravity: { y: 0 },
+                    debug: false
+                }
+            },
+            scene: {
+                preload: preload,
+                create: create,
+                update: update
+            }
+        };
+
+        const game = new Phaser.Game(config);
+
+        let player;
+        let cursors;
+        let stars;
+        let meteors;
+        let score = 0;
+        let lives = 3;
+        let scoreText;
+        let livesText;
+        let gameOver = false;
+        let spawnTimer;
+
+        function preload() {
+            // Gera texturas gráficas dinamicamente para não depender de arquivos externos
+            const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+
+            // Textura do Jogador (Quadrado azul)
+            graphics.fillStyle(0x38bdf8, 1);
+            graphics.fillRoundedRect(0, 0, 40, 40, 8);
+            graphics.generateTexture('playerTex', 40, 40);
+            graphics.clear();
+
+            // Textura da Estrela (Círculo amarelo)
+            graphics.fillStyle(0xfacc15, 1);
+            graphics.fillCircle(12, 12, 12);
+            graphics.generateTexture('starTex', 24, 24);
+            graphics.clear();
+
+            // Textura do Meteoro (Círculo vermelho)
+            graphics.fillStyle(0xef4444, 1);
+            graphics.fillCircle(18, 18, 18);
+            graphics.generateTexture('meteorTex', 36, 36);
+            graphics.clear();
+        }
+
+        function create() {
+            score = 0;
+            lives = 3;
+            gameOver = false;
+
+            // Cria o jogador no centro
+            player = this.physics.add.sprite(400, 300, 'playerTex');
+            player.setCollideWorldBounds(true);
+
+            // Grupos de itens e obstáculos
+            stars = this.physics.add.group();
+            meteors = this.physics.add.group();
+
+            // Gera as primeiras estrelas
+            for (let i = 0; i < 5; i++) {
+                spawnStar();
+            }
+
+            // Controles do teclado
+            cursors = this.input.keyboard.createCursorKeys();
+
+            // Textos de interface
+            scoreText = this.add.text(16, 16, 'Pontos: 0', { fontSize: '24px', fill: '#f8fafc' });
+            livesText = this.add.text(660, 16, 'Vidas: 3', { fontSize: '24px', fill: '#f8fafc' });
+
+            // Colisões
+            this.physics.add.overlap(player, stars, collectStar, null, this);
+            this.physics.add.overlap(player, meteors, hitMeteor, null, this);
+
+            // Temporizador para gerar meteoros a cada 1.2 segundos
+            spawnTimer = this.time.addEvent({
+                delay: 1200,
+                callback: spawnMeteor,
+                callbackScope: this,
+                loop: true
+            });
+        }
+
+        function update() {
+            if (gameOver) {
+                return;
+            }
+
+            const speed = 320;
+            player.setVelocity(0);
+
+            // Movimento horizontal
+            if (cursors.left.isDown) {
+                player.setVelocityX(-speed);
+            } else if (cursors.right.isDown) {
+                player.setVelocityX(speed);
+            }
+
+            // Movimento vertical
+            if (cursors.up.isDown) {
+                player.setVelocityY(-speed);
+            } else if (cursors.down.isDown) {
+                player.setVelocityY(speed);
+            }
+
+            // Remove meteoros que saíram da tela
+            meteors.children.iterate((meteor) => {
+                if (meteor && (meteor.y > 650 || meteor.x < -50 || meteor.x > 850)) {
+                    meteor.destroy();
+                }
+            });
+        }
+
+        function spawnStar() {
+            const x = Phaser.Math.Between(40, 760);
+            const y = Phaser.Math.Between(60, 560);
+            const star = stars.create(x, y, 'starTex');
+        }
+
+        function spawnMeteor() {
+            if (gameOver) return;
+
+            const x = Phaser.Math.Between(30, 770);
+            const meteor = meteors.create(x, -20, 'meteorTex');
+            const speedY = Phaser.Math.Between(180, 350);
+            const speedX = Phaser.Math.Between(-80, 80);
+            meteor.setVelocity(speedX, speedY);
+        }
+
+        function collectStar(player, star) {
+            star.destroy();
+            score += 10;
+            scoreText.setText('Pontos: ' + score);
+            spawnStar();
+        }
+
+        function hitMeteor(player, meteor) {
+            meteor.destroy();
+            lives -= 1;
+            livesText.setText('Vidas: ' + lives);
+
+            // Efeito visual de dano
+            this.cameras.main.shake(150, 0.01);
+
+            if (lives <= 0) {
+                gameOver = true;
+                this.physics.pause();
+                player.setTint(0x64748b);
+
+                this.add.text(400, 270, 'FIM DE JOGO', {
+                    fontSize: '48px',
+                    fill: '#ef4444',
+                    fontStyle: 'bold'
+                }).setOrigin(0.5);
+
+                const restartText = this.add.text(400, 340, 'Clique aqui para jogar novamente', {
+                    fontSize: '22px',
+                    fill: '#38bdf8'
+                }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+                restartText.on('pointerdown', () => {
+                    this.scene.restart();
+                });
+            }
+        }
+    </script>
+
+</body>
+
+</html>
